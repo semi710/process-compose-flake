@@ -1,0 +1,40 @@
+name: sync-upstream
+
+on:
+  schedule:
+    - cron: "51 1 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sync from upstream
+        run: |
+          set -euo pipefail
+          git config user.name "mirror-sync[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/Platonic-Systems/process-compose-flake.git"
+          git fetch upstream --tags --force --prune
+
+          # Default branch: merge, not force-push, so this workflow file survives.
+          DEFAULT="$(git remote show upstream | sed -n 's/^  HEAD branch: //p')"
+          echo "syncing default branch: $DEFAULT"
+          git checkout -B "$DEFAULT" "origin/$DEFAULT"
+          git merge "upstream/$DEFAULT" --no-edit -X ours
+          git push origin "HEAD:$DEFAULT"
+
+          # Every other branch and all tags: exact mirror of upstream.
+          # (lstrip=3 turns refs/remotes/upstream/X into X; skip the HEAD symref,
+          # whose short name is just "upstream" and breaks refspecs.)
+          for b in $(git for-each-ref --format='%(refname:lstrip=3)' refs/remotes/upstream | grep -v '^HEAD$'); do
+            [ "$b" = "$DEFAULT" ] && continue
+            git push origin --force "upstream/$b:refs/heads/$b"
+          done
+          git push origin --force --tags
